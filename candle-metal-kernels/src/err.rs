@@ -35,6 +35,8 @@ pub enum MetalKernelError {
         variation: &'static str,
         got: SdpaDType,
     },
+    #[error("Invalid shape for layer norm: {0}")]
+    InvalidShape(String),
     #[error("{inner}\n{backtrace}")]
     WithBacktrace {
         inner: Box<Self>,

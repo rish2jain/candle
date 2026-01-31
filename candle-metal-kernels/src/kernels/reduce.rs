@@ -164,6 +164,7 @@ pub fn call_last_softmax(
     Ok(())
 }
 
+#[deprecated(note = "use a dedicated RMS norm kernel instead")]
 #[allow(clippy::too_many_arguments)]
 pub fn call_rms_norm_reduce_deprecated(
     device: &Device,
@@ -222,6 +223,7 @@ pub fn call_rms_norm_reduce_deprecated(
     Ok(())
 }
 
+#[deprecated(note = "use call_layer_norm instead")]
 #[allow(clippy::too_many_arguments)]
 pub fn call_layer_norm_reduce_deprecated(
     device: &Device,

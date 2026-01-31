@@ -1,3 +1,9 @@
+/// Shared Metal header for get_strided_idx template and D=1..6 specializations; expanded when .metal files use #include "indexing_shared.metal"
+pub const INDEXING_SHARED: &str = include_str!("metal_src/indexing_shared.metal");
+
+/// Shared Metal header for get_strided_index; expanded when .metal files use #include "get_strided_index.h"
+pub const GET_STRIDED_INDEX_H: &str = include_str!("metal_src/get_strided_index.h");
+
 pub const AFFINE: &str = include_str!("metal_src/affine.metal");
 pub const BINARY: &str = include_str!("metal_src/binary.metal");
 pub const CAST: &str = include_str!("metal_src/cast.metal");

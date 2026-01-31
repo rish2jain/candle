@@ -1,5 +1,6 @@
 #include <metal_stdlib>
 using namespace metal;
+#include "get_strided_index.h"
 
 /// Layer Normalization kernel for Candle ML framework
 ///
@@ -10,23 +11,11 @@ using namespace metal;
 /// Performance: 5-10x speedup over CPU on Apple Silicon
 
 // =============================================================================
-// Helper Functions
+// Constants
 // =============================================================================
-
-METAL_FUNC uint get_strided_index(
-    uint idx,
-    constant size_t &num_dims,
-    constant size_t *dims,
-    constant size_t *strides
-) {
-    uint strided_i = 0;
-    for (uint d = 0; d < num_dims; d++) {
-        uint dim_idx = num_dims - 1 - d;
-        strided_i += (idx % dims[dim_idx]) * strides[dim_idx];
-        idx /= dims[dim_idx];
-    }
-    return strided_i;
-}
+// Max threads per threadgroup for optimized layer norm (shared_sum/shared_var capacity).
+// Rust dispatcher must use thread group size <= LAYERNORM_OPT_TG_SIZE.
+constant const uint LAYERNORM_OPT_TG_SIZE = 256;
 
 // =============================================================================
 // Basic Layer Norm Kernels (Simple, Non-Optimized)
@@ -133,10 +122,13 @@ kernel void layer_norm_f32_optimized(
     uint bid [[threadgroup_position_in_grid]],
     uint tg_size [[threads_per_threadgroup]]
 ) {
-    // Shared memory for reduction
-    threadgroup float shared_sum[256];
-    threadgroup float shared_var[256];
+    // Shared memory for reduction (capacity must match LAYERNORM_OPT_TG_SIZE)
+    threadgroup float shared_sum[LAYERNORM_OPT_TG_SIZE];
+    threadgroup float shared_var[LAYERNORM_OPT_TG_SIZE];
 
+    if (tid >= LAYERNORM_OPT_TG_SIZE) {
+        return;
+    }
     if (bid >= num_elements) {
         return;
     }
@@ -152,13 +144,22 @@ kernel void layer_norm_f32_optimized(
 
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
-    // Reduce in shared memory (tree reduction)
-    for (uint s = tg_size / 2; s > 0; s >>= 1) {
-        if (tid < s) {
+    // Tree reduction assumes tg_size is a power-of-two (so s = tg_size/2, tg_size/4, ... halves
+    // correctly). The Rust dispatcher uses hidden_size.next_power_of_two() so callers should
+    // normally provide a power-of-two. For non-power-of-two tg_size, use the largest power-of-two
+    // <= tg_size and guard out-of-bounds reads.
+    uint reduction_size = 1;
+    while (reduction_size * 2 <= tg_size) reduction_size *= 2;
+    for (uint s = reduction_size / 2; s > 0; s >>= 1) {
+        if (tid < s && (tid + s) < tg_size) {
             shared_sum[tid] += shared_sum[tid + s];
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }
+    if (tid == 0 && reduction_size < tg_size) {
+        for (uint i = reduction_size; i < tg_size; i++) shared_sum[0] += shared_sum[i];
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
 
     float mean = shared_sum[0] / float(hidden_size);
     threadgroup_barrier(mem_flags::mem_threadgroup);
@@ -173,13 +174,17 @@ kernel void layer_norm_f32_optimized(
 
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
-    // Reduce variance in shared memory
-    for (uint s = tg_size / 2; s > 0; s >>= 1) {
-        if (tid < s) {
+    // Reduce variance in shared memory (same power-of-two reduction_size and bounds guard as above)
+    for (uint s = reduction_size / 2; s > 0; s >>= 1) {
+        if (tid < s && (tid + s) < tg_size) {
             shared_var[tid] += shared_var[tid + s];
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }
+    if (tid == 0 && reduction_size < tg_size) {
+        for (uint i = reduction_size; i < tg_size; i++) shared_var[0] += shared_var[i];
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
 
     float variance = shared_var[0] / float(hidden_size);
     float inv_std = 1.0f / sqrt(variance + eps);
@@ -205,10 +210,13 @@ kernel void layer_norm_f16_optimized(
     uint bid [[threadgroup_position_in_grid]],
     uint tg_size [[threads_per_threadgroup]]
 ) {
-    // Shared memory for reduction (use float for precision)
-    threadgroup float shared_sum[256];
-    threadgroup float shared_var[256];
+    // Shared memory for reduction (capacity must match LAYERNORM_OPT_TG_SIZE)
+    threadgroup float shared_sum[LAYERNORM_OPT_TG_SIZE];
+    threadgroup float shared_var[LAYERNORM_OPT_TG_SIZE];
 
+    if (tid >= LAYERNORM_OPT_TG_SIZE) {
+        return;
+    }
     if (bid >= num_elements) {
         return;
     }
@@ -224,13 +232,21 @@ kernel void layer_norm_f16_optimized(
 
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
-    // Tree reduction
-    for (uint s = tg_size / 2; s > 0; s >>= 1) {
-        if (tid < s) {
+    // Tree reduction assumes tg_size is a power-of-two. The Rust dispatcher uses
+    // hidden_size.next_power_of_two() so callers should normally provide a power-of-two.
+    // For non-power-of-two tg_size, use largest power-of-two <= tg_size and guard reads.
+    uint reduction_size = 1;
+    while (reduction_size * 2 <= tg_size) reduction_size *= 2;
+    for (uint s = reduction_size / 2; s > 0; s >>= 1) {
+        if (tid < s && (tid + s) < tg_size) {
             shared_sum[tid] += shared_sum[tid + s];
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }
+    if (tid == 0 && reduction_size < tg_size) {
+        for (uint i = reduction_size; i < tg_size; i++) shared_sum[0] += shared_sum[i];
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
 
     float mean = shared_sum[0] / float(hidden_size);
     threadgroup_barrier(mem_flags::mem_threadgroup);
@@ -245,12 +261,16 @@ kernel void layer_norm_f16_optimized(
 
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
-    for (uint s = tg_size / 2; s > 0; s >>= 1) {
-        if (tid < s) {
+    for (uint s = reduction_size / 2; s > 0; s >>= 1) {
+        if (tid < s && (tid + s) < tg_size) {
             shared_var[tid] += shared_var[tid + s];
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }
+    if (tid == 0 && reduction_size < tg_size) {
+        for (uint i = reduction_size; i < tg_size; i++) shared_var[0] += shared_var[i];
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
 
     float variance = shared_var[0] / float(hidden_size);
     float inv_std = 1.0f / sqrt(variance + eps);

@@ -164,7 +164,7 @@ impl candle::CustomOp1 for Sigmoid {
                     candle::bail!("Metal contiguous unary sigmoid {dtype:?} not implemented")
                 }
             };
-            candle_metal_kernels::call_unary_contiguous(
+            candle_metal_kernels::unary::call_unary_contiguous(
                 device.metal_device(),
                 &encoder,
                 device.kernels(),
@@ -186,7 +186,7 @@ impl candle::CustomOp1 for Sigmoid {
                 }
             };
             let dst = candle_metal_kernels::BufferOffset::zero_offset(&buffer);
-            candle_metal_kernels::call_unary_strided(
+            candle_metal_kernels::unary::call_unary_strided(
                 device.metal_device(),
                 &encoder,
                 device.kernels(),

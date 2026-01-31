@@ -124,7 +124,7 @@ METAL_FUNC uint get_strided_idx<6>(
 
 METAL_FUNC uint get_strided_index(
     uint idx,
-    constant const uint &num_dims,
+    constant const size_t &num_dims,
     constant const size_t *dims,
     constant const size_t *strides
 ) {

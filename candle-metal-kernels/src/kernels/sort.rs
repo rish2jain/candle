@@ -191,14 +191,14 @@ fn multi_block_sort(
     };
     // Copy output with appropriate strides
     let copy_kernel = match dtype {
-        DType::U8 => crate::copy2d::U8,
-        DType::U32 => crate::copy2d::U32,
-        DType::I64 => crate::copy2d::I64,
-        DType::BF16 => crate::copy2d::BFLOAT,
-        DType::F16 => crate::copy2d::HALF,
-        DType::F32 => crate::copy2d::FLOAT,
+        DType::U8 => crate::kernels::copy2d::U8,
+        DType::U32 => crate::kernels::copy2d::U32,
+        DType::I64 => crate::kernels::copy2d::I64,
+        DType::BF16 => crate::kernels::copy2d::BFLOAT,
+        DType::F16 => crate::kernels::copy2d::HALF,
+        DType::F32 => crate::kernels::copy2d::FLOAT,
     };
-    crate::call_copy2d(
+    crate::kernels::call_copy2d(
         device,
         encoder,
         kernels,

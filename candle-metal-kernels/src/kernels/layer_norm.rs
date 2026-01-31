@@ -1,5 +1,4 @@
 use crate::linear_split;
-use crate::metal::CommandBuffer;
 use crate::utils::{BufferOffset, EncoderProvider};
 use crate::{set_params, Buffer, ComputeCommandEncoder, Device, Kernels, MetalKernelError, Source};
 use objc2_metal::{MTLResourceUsage, MTLSize};
@@ -8,7 +7,7 @@ use objc2_metal::{MTLResourceUsage, MTLSize};
 #[allow(clippy::too_many_arguments)]
 pub fn call_layer_norm_ops(
     device: &Device,
-    command_buffer: &CommandBuffer,
+    ep: impl EncoderProvider,
     kernels: &Kernels,
     name: &'static str,
     elem_count: usize,
@@ -41,7 +40,7 @@ pub fn call_layer_norm_ops(
     // Use basic kernel for now - can be optimized later
     call_layer_norm(
         device,
-        command_buffer,
+        ep,
         kernels,
         name,
         num_elements,
@@ -54,33 +53,43 @@ pub fn call_layer_norm_ops(
     )
 }
 
-/// Wrapper function for RMS norm compatible with ops.rs calling convention
+/// Wrapper function for RMS norm compatible with ops.rs calling convention.
+/// Delegates to the reduce pipeline (rmsnorm_f32, rmsnorm_f16, rmsnorm_bf16).
 #[allow(clippy::too_many_arguments)]
 pub fn call_rms_norm_ops(
-    _device: &Device,
-    _command_buffer: &CommandBuffer,
-    _kernels: &Kernels,
-    _name: &'static str,
-    _elem_count: usize,
-    _last_dim: usize,
-    _eps: f32,
-    _inp: &Buffer,
-    _inp_offset: usize,
-    _weight: &Buffer,
-    _weight_offset: usize,
-    _output: &Buffer,
+    device: &Device,
+    ep: impl EncoderProvider,
+    kernels: &Kernels,
+    name: &'static str,
+    elem_count: usize,
+    last_dim: usize,
+    eps: f32,
+    inp: &Buffer,
+    inp_offset: usize,
+    weight: &Buffer,
+    weight_offset: usize,
+    output: &Buffer,
 ) -> Result<(), MetalKernelError> {
-    // RMS norm implementation would go here
-    // For now, return unimplemented since we're focusing on layer norm
-    Err(MetalKernelError::LoadFunctionError(
-        "RMS norm not yet implemented for new Metal kernels".to_string(),
-    ))
+    super::reduce::call_rms_norm_reduce_deprecated(
+        device,
+        ep,
+        kernels,
+        name,
+        elem_count,
+        last_dim,
+        eps,
+        inp,
+        inp_offset,
+        weight,
+        weight_offset,
+        output,
+    )
 }
 
 /// Call basic layer normalization kernel (F32 or F16)
 ///
 /// # Arguments
-/// * `kernel_name` - Name of Metal kernel: "layer_norm_f32" or "layer_norm_f16"
+/// * `kernel_name` - Name of Metal kernel: "layernorm_f32" or "layernorm_f16"
 /// * `num_elements` - Number of sequence positions (batch * seq_length)
 /// * `hidden_size` - Size of the last dimension to normalize over
 /// * `eps` - Epsilon for numerical stability (typically 1e-5 to 1e-12)
@@ -219,6 +228,16 @@ pub fn call_layer_norm_strided(
     bias: BufferOffset,
     output: &Buffer,
 ) -> Result<(), MetalKernelError> {
+    if shape.is_empty() {
+        return Err(MetalKernelError::InvalidShape(
+            "shape cannot be empty (need at least last dimension)".to_string(),
+        ));
+    }
+    if shape.len() < 2 {
+        return Err(MetalKernelError::InvalidShape(
+            "shape must have at least 2 dimensions for strided layer norm".to_string(),
+        ));
+    }
     let pipeline = kernels.load_pipeline(device, Source::LayerNorm, kernel_name)?;
     let num_elements: usize = shape[..shape.len() - 1].iter().product();
     let num_dims = shape.len();

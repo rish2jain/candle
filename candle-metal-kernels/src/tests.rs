@@ -1,4 +1,5 @@
 use super::*;
+use crate::kernels::{call_unary_contiguous, call_unary_strided};
 use crate::metal::{create_command_buffer, CommandSemaphore, Commands};
 use core::ffi::c_void;
 use half::{bf16, f16};

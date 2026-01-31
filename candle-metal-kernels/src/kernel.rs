@@ -116,10 +116,17 @@ impl Kernels {
             Ok(lib.clone())
         } else {
             let lib = {
-                let source_content = self.get_library_source(source);
+                let raw_source = self.get_library_source(source);
+                // Inline get_strided_index.h (strip #pragma once to avoid "pragma once in main file" warning), then expand indexing_shared.metal
+                let get_strided_index_inline = crate::source::GET_STRIDED_INDEX_H
+                    .trim_start_matches("#pragma once\n")
+                    .trim_start_matches("#pragma once\r\n");
+                let source_content = raw_source
+                    .replace("#include \"get_strided_index.h\"", get_strided_index_inline)
+                    .replace("#include \"indexing_shared.metal\"", crate::source::INDEXING_SHARED);
                 let compile_options = get_compile_options();
                 device
-                    .new_library_with_source(source_content, Some(&compile_options))
+                    .new_library_with_source(&source_content, Some(&compile_options))
                     .map_err(|e| MetalKernelError::LoadLibraryError(e.to_string()))?
             };
             libraries.insert(source, lib.clone());

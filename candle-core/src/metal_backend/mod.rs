@@ -469,7 +469,7 @@ impl BackendStorage for MetalStorage {
                         return Err(Error::UnsupportedDTypeForOp(dtype, "const-set").bt())
                     }
                 };
-                candle_metal_kernels::call_const_set_contiguous(
+                candle_metal_kernels::unary::call_const_set_contiguous(
                     &device.device,
                     &encoder,
                     &device.kernels,
@@ -500,7 +500,7 @@ impl BackendStorage for MetalStorage {
                         return Err(Error::UnsupportedDTypeForOp(dtype, "const-set").bt())
                     }
                 };
-                candle_metal_kernels::call_const_set_strided(
+                candle_metal_kernels::unary::call_const_set_strided(
                     &device.device,
                     &encoder,
                     &device.kernels,
@@ -720,7 +720,7 @@ impl BackendStorage for MetalStorage {
                 }
             };
 
-            candle_metal_kernels::call_unary_contiguous(
+            candle_metal_kernels::unary::call_unary_contiguous(
                 &device.device,
                 &encoder,
                 &device.kernels,
@@ -793,7 +793,7 @@ impl BackendStorage for MetalStorage {
                 }
             };
             let dst = BufferOffset::zero_offset(&buffer);
-            candle_metal_kernels::call_unary_strided(
+            candle_metal_kernels::unary::call_unary_strided(
                 &device.device,
                 &encoder,
                 &device.kernels,
@@ -1747,17 +1747,17 @@ impl BackendStorage for MetalStorage {
                 return Ok(());
             }
             let kernel_name = match self.dtype {
-                DType::F32 => candle_metal_kernels::copy2d::FLOAT,
-                DType::F16 => candle_metal_kernels::copy2d::HALF,
-                DType::BF16 => candle_metal_kernels::copy2d::BFLOAT,
-                DType::I64 => candle_metal_kernels::copy2d::I64,
-                DType::U32 => candle_metal_kernels::copy2d::U32,
-                DType::U8 => candle_metal_kernels::copy2d::U8,
+                DType::F32 => candle_metal_kernels::unary::copy2d::FLOAT,
+                DType::F16 => candle_metal_kernels::unary::copy2d::HALF,
+                DType::BF16 => candle_metal_kernels::unary::copy2d::BFLOAT,
+                DType::I64 => candle_metal_kernels::unary::copy2d::I64,
+                DType::U32 => candle_metal_kernels::unary::copy2d::U32,
+                DType::U8 => candle_metal_kernels::unary::copy2d::U8,
                 dtype => crate::bail!("Metal copy2d {dtype:?} not implemented"),
             };
             let encoder = self.device.command_encoder()?;
             encoder.set_label("copy2d");
-            candle_metal_kernels::call_copy2d(
+            candle_metal_kernels::unary::call_copy2d(
                 &self.device.device,
                 &encoder,
                 &self.device.kernels,
@@ -1807,7 +1807,7 @@ impl BackendStorage for MetalStorage {
             };
             let encoder = self.device.command_encoder()?;
             encoder.set_label("copy_strided");
-            candle_metal_kernels::call_unary_strided(
+            candle_metal_kernels::unary::call_unary_strided(
                 &self.device.device,
                 &encoder,
                 &self.device.kernels,

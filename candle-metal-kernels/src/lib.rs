@@ -28,7 +28,6 @@ pub use kernels::{
     sort::*,
     ternary::*,
     unary,
-    unary::*,
     GemmDType,
     GgmlDType,
 };
